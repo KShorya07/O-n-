@@ -28,7 +28,7 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Allow communication with local and deployed React frontend
+# Allow local and deployed React frontend
 allowed_origins = [
     "http://localhost:5173",
     "http://localhost:3000",
