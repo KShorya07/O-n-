@@ -1,4 +1,4 @@
-﻿
+﻿import os
 import sys
 from pathlib import Path
 
@@ -28,13 +28,20 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Allow communication with React
+# Allow communication with local and deployed React frontend
+allowed_origins = [
+    "http://localhost:5173",
+    "http://localhost:3000",
+]
+
+frontend_origin = os.getenv("FRONTEND_ORIGIN", "").strip().rstrip("/")
+
+if frontend_origin:
+    allowed_origins.append(frontend_origin)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://localhost:3000"
-    ],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
