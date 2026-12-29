@@ -127,7 +127,7 @@ def test_fastapi_exposes_persistent_workflow_routes(isolated_db):
     client = TestClient(app)
     health = client.get("/health")
     assert health.status_code == 200
-    paths = {route.path for route in app.routes if hasattr(route, "path")}
+    paths = set(app.openapi()["paths"])
     assert "/api/v1/projects" in paths
     assert "/api/v1/projects/{project_id}/replies" in paths
     assert "/api/v1/projects/{project_id}/proposals" in paths
