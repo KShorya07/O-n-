@@ -7,7 +7,6 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from app.routers.projects import router as projects_router
 from app.workflows import router as workflows_router
 
 # Locate the existing AI engine.
@@ -54,8 +53,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Register both API routers exactly once.
-app.include_router(projects_router)
+# Register the authenticated workflow API once; it owns all /api/v1/projects routes.
 app.include_router(workflows_router)
 
 
