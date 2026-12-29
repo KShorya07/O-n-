@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from app.routers.projects import router as projects_router
 
 # Locate the existing AI engine
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -28,6 +29,7 @@ app = FastAPI(
     version="1.0.0"
 )
 
+app.include_router(projects_router)
 # Allow local and deployed React frontend
 allowed_origins = [
     "http://localhost:5173",
