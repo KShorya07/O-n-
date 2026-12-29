@@ -157,7 +157,7 @@ def create_project(body: ProjectCreate):
 
 @router.get("/projects")
 def list_projects():
-    with _connect() as db:
+    with _database() as db:
         rows = db.execute("SELECT * FROM projects ORDER BY updated_at DESC").fetchall()
     return [_serialize_project(row) for row in rows]
 
@@ -216,9 +216,17 @@ def interpret_client_reply(project_id: str, body: ReplyCreate):
     )
     client = get_client(load_settings())
     try:
-        interpreted = extract_json_object(client.generate_json(
-            "You are a cautious requirements analyst. Output valid JSON only.", prompt
-        ))
+        if getattr(client, "is_mock", False):
+            interpreted = {
+                "summary": "Mock mode cannot interpret client intent; review the reply with a human.",
+                "changes": [],
+                "questions": ["Configure the Gemini provider to generate an AI-assisted change proposal."],
+                "proposed_brief": _json(project["brief_json"]),
+            }
+        else:
+            interpreted = extract_json_object(client.generate_json(
+                "You are a cautious requirements analyst. Output valid JSON only.", prompt
+            ))
     except Exception as exc:
         raise HTTPException(502, f"Could not interpret client reply: {type(exc).__name__}") from exc
     if not isinstance(interpreted.get("proposed_brief"), dict) or not isinstance(interpreted.get("changes"), list):
@@ -304,9 +312,16 @@ def assess_claim_evidence(body: EvidenceAssessmentRequest):
     )
     try:
         client = get_client(load_settings())
-        payload = extract_json_object(client.generate_json(
-            "You are a cautious evidence auditor. Return valid JSON only.", prompt
-        ))
+        if getattr(client, "is_mock", False):
+            payload = {"assessments": [
+                {"claim": claim, "classification": "needs_clarification",
+                 "evidence_quote": "", "explanation": "Mock mode does not assess semantic evidence."}
+                for claim in body.claims
+            ]}
+        else:
+            payload = extract_json_object(client.generate_json(
+                "You are a cautious evidence auditor. Return valid JSON only.", prompt
+            ))
     except Exception as exc:
         raise HTTPException(502, f"Evidence assessment failed: {type(exc).__name__}") from exc
 
@@ -314,10 +329,11 @@ def assess_claim_evidence(body: EvidenceAssessmentRequest):
     rows = payload.get("assessments")
     if not isinstance(rows, list):
         raise HTTPException(502, "AI returned an invalid evidence assessment")
+    by_claim = {item.get("claim"): item for item in rows
+                if isinstance(item, dict) and isinstance(item.get("claim"), str)}
     output = []
-    for item in rows:
-        if not isinstance(item, dict) or not isinstance(item.get("claim"), str):
-            continue
+    for claim in body.claims:
+        item = by_claim.get(claim, {})
         category = item.get("classification")
         if category not in allowed:
             category = "needs_clarification"
@@ -328,7 +344,7 @@ def assess_claim_evidence(body: EvidenceAssessmentRequest):
         if category == "directly_stated" and not quote_valid:
             category = "unsupported_assumption"
         output.append({
-            "claim": item["claim"],
+            "claim": claim,
             "classification": category,
             "evidence_quote": quote if quote_valid else None,
             "evidence_valid": quote_valid,
