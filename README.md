@@ -393,3 +393,24 @@ Set `VITE_API_BASE_URL` to the backend origin when the frontend and backend are 
 ### Automated checks
 
 GitHub Actions runs the backend pytest suite and the frontend production build on pull requests and pushes to `main` or `feature/**` branches.
+
+
+## Account authentication and project isolation
+
+The Round 3 branch now includes account registration and sign-in:
+
+- `POST /api/v1/auth/register` — create an account (minimum 12-character password).
+- `POST /api/v1/auth/login` — sign in and receive a 12-hour bearer access token.
+- `GET /api/v1/auth/me` — retrieve the authenticated account.
+- All project, version, proposal and evidence endpoints require the bearer token.
+- Project reads and mutations are scoped to the authenticated owner. Projects belonging to another account return 404.
+
+Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes. Access tokens are HMAC-SHA256 signed and expire after 12 hours. The frontend stores the access token in session storage and clears it on sign-out or an unauthorized response.
+
+### Required deployment configuration
+
+Copy `backend/.env.example` to `backend/.env` for local development. In production, set `ENVIRONMENT=production`, generate a unique `BRIEFREADY_SECRET_KEY` with at least 32 characters, set a persistent `BRIEFREADY_DB_PATH`, restrict `CORS_ORIGINS` to the deployed frontend origin, and terminate traffic with HTTPS. Never commit `.env` files or real secrets.
+
+### Remaining production infrastructure work
+
+This iteration adds authentication and ownership enforcement, but the current workflow data layer still uses SQLite. Before a multi-instance production launch, migrate workflow storage to managed PostgreSQL, add automated backups/restore testing, rate limiting, email verification/password reset, token revocation/refresh, security monitoring and deployment health checks. Legacy projects created before account ownership was enabled are not automatically assigned to a new user; back them up and perform an explicit administrator-reviewed ownership migration if needed.
