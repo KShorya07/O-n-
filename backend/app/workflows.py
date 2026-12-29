@@ -119,8 +119,12 @@ def init_db() -> None:
     with _database() as db:
         db.executescript("""
         PRAGMA journal_mode=WAL;
-        CREATE TABLE IF NOT EXISTS users (\n            id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL\n        );\n        CREATE TABLE IF NOT EXISTS projects (
+        CREATE TABLE IF NOT EXISTS users (\n            id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL\n        );\n        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS projects (
             id TEXT PRIMARY KEY,
+            owner_id TEXT REFERENCES users(id) ON DELETE CASCADE,
             name TEXT NOT NULL,
             original_request TEXT NOT NULL,
             analysis_json TEXT NOT NULL,
@@ -159,6 +163,10 @@ def init_db() -> None:
         CREATE INDEX IF NOT EXISTS ix_replies_project ON client_replies(project_id, created_at);
         CREATE INDEX IF NOT EXISTS ix_proposals_project ON change_proposals(project_id, created_at);
         """)
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(projects)")}
+        if "owner_id" not in columns:
+            db.execute("ALTER TABLE projects ADD COLUMN owner_id TEXT REFERENCES users(id) ON DELETE CASCADE")
+        db.execute("CREATE INDEX IF NOT EXISTS ix_projects_owner_updated ON projects(owner_id, updated_at)")
 
 
 init_db()
@@ -268,9 +276,9 @@ def list_projects(user=Depends(_current_user)):
 
 
 @router.get("/projects/{project_id}")
-def get_project(project_id: str):
+def get_project(project_id: str, user=Depends(_current_user)):
     with _database() as db:
-        return _serialize_project(_project_or_404(db, project_id))
+        return _serialize_project(_owned_project(db, project_id, user["id"]))
 
 
 @router.put("/projects/{project_id}/brief")
@@ -293,7 +301,7 @@ def update_brief(project_id: str, brief: dict, note: str = "Manual brief edit", 
 @router.get("/projects/{project_id}/versions")
 def list_versions(project_id: str, user=Depends(_current_user)):
     with _database() as db:
-        _project_or_404(db, project_id)
+        _owned_project(db, project_id, user["id"])
         rows = db.execute(
             "SELECT version_number, brief_json, change_note, created_at FROM brief_versions "
             "WHERE project_id=? ORDER BY version_number DESC", (project_id,)
@@ -357,7 +365,7 @@ def interpret_client_reply(project_id: str, body: ReplyCreate, user=Depends(_cur
     reply_id, proposal_id, now = str(uuid.uuid4()), str(uuid.uuid4()), _now()
     with _database() as db:
         db.execute("BEGIN IMMEDIATE")
-        _project_or_404(db, project_id)
+        _owned_project(db, project_id, user["id"])
         db.execute("INSERT INTO client_replies VALUES (?,?,?,?,?)",
                    (reply_id, project_id, body.reply_text, json.dumps(interpreted), now))
         db.execute("INSERT INTO change_proposals VALUES (?,?,?,?,?,'pending',NULL,?,NULL)",
@@ -372,7 +380,7 @@ def decide_proposal(project_id: str, proposal_id: str, body: ProposalDecision, u
     now = _now()
     with _database() as db:
         db.execute("BEGIN IMMEDIATE")
-        _project_or_404(db, project_id)
+        _owned_project(db, project_id, user["id"])
         proposal = db.execute(
             "SELECT * FROM change_proposals WHERE id=? AND project_id=?",
             (proposal_id, project_id),
