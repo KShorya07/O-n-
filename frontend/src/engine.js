@@ -126,3 +126,22 @@ export async function updateProjectBrief(projectId, brief) {
     body: JSON.stringify(brief),
   })
 }
+
+
+export async function listProposals(projectId) {
+  return api(`/api/v1/projects/${encodeURIComponent(projectId)}/proposals`)
+}
+
+export async function submitClientReply(projectId, replyText) {
+  return api(`/api/v1/projects/${encodeURIComponent(projectId)}/replies`, {
+    method: 'POST',
+    body: JSON.stringify({ reply_text: replyText }),
+  })
+}
+
+export async function decideClientProposal(projectId, proposalId, decision, editedBrief = null, note = '') {
+  return api(`/api/v1/projects/${encodeURIComponent(projectId)}/proposals/${encodeURIComponent(proposalId)}/decision`, {
+    method: 'POST',
+    body: JSON.stringify({ decision, edited_brief: editedBrief, note }),
+  })
+}
