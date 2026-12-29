@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { listProposals, submitClientReply, decideClientProposal } from './engine'
 import {
   ArrowLeft, Check, CircleCheck, CircleHelp, ClipboardCheck, Copy, Download,
   FileText, ListChecks, MessagesSquare, Plus, ScanSearch, Search, TriangleAlert,
@@ -154,8 +155,100 @@ function Checklist({ project, patch }) {
   </>
 }
 
+
+function ClientReplies({ project }) {
+  const [reply, setReply] = useState('')
+  const [proposals, setProposals] = useState([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [editId, setEditId] = useState(null)
+  const [editText, setEditText] = useState('')
+
+  async function refresh() {
+    if (project.id) setProposals(await listProposals(project.id))
+  }
+  useEffect(() => {
+    let active = true
+    if (project.id) listProposals(project.id).then(rows => {
+      if (active) setProposals(rows)
+    }).catch(err => setError(err.message))
+    return () => { active = false }
+  }, [project.id])
+
+  async function submit(event) {
+    event.preventDefault()
+    if (!project.id || !reply.trim()) return
+    setBusy(true); setError('')
+    try {
+      await submitClientReply(project.id, reply.trim())
+      setReply('')
+      await refresh()
+    } catch (err) { setError(err.message) }
+    finally { setBusy(false) }
+  }
+
+  async function decide(proposal, decision) {
+    setBusy(true); setError('')
+    try {
+      let edited = null
+      if (decision === 'edit') {
+        try { edited = JSON.parse(editText) }
+        catch { throw new Error('Edited brief must be valid JSON.') }
+        if (!edited || Array.isArray(edited) || typeof edited !== 'object')
+          throw new Error('Edited brief must be a JSON object.')
+      }
+      await decideClientProposal(project.id, proposal.id, decision, edited,
+        decision === 'edit' ? 'Human-reviewed edited proposal' : 'Human reviewer decision')
+      setEditId(null); setEditText('')
+      await refresh()
+    } catch (err) { setError(err.message) }
+    finally { setBusy(false) }
+  }
+
+  if (!project.id) return <p className="muted">Save this analysis to the server before reviewing client replies. Saved analyses can accept replies and retain decisions.</p>
+  return <section className="client-replies">
+    <h2>Client reply review</h2>
+    <p className="muted">Submit a client response. AI will prepare a proposal; it will not change the active brief until you approve it.</p>
+    <form onSubmit={submit}>
+      <label htmlFor="client-reply">Client's reply</label>
+      <textarea id="client-reply" rows={4} value={reply} onChange={event => setReply(event.target.value)}
+        placeholder="Paste the client's feedback or requested changes…" />
+      <button className="primary" type="submit" disabled={busy || reply.trim().length < 2}>
+        {busy ? 'Working…' : 'Interpret reply'}
+      </button>
+    </form>
+    {error && <p className="notice error" role="alert">{error}</p>}
+    <h3>Saved proposals</h3>
+    {!proposals.length && <p className="muted">No client replies have been submitted yet.</p>}
+    {proposals.map(proposal => <article className="finding" key={proposal.id}>
+      <div className="flex items-center justify-between gap-2">
+        <strong>Proposal · {proposal.status}</strong>
+        <span className="priority">v{proposal.id.slice(0, 8)}</span>
+      </div>
+      <p>{(proposal.changes || []).length} suggested change(s)</p>
+      <pre className="proposal-json">{JSON.stringify(proposal.changes, null, 2)}</pre>
+      {proposal.status === 'pending' && <>
+        <div className="actions">
+          <button className="secondary" disabled={busy} onClick={() => decide(proposal, 'accept')}>Accept</button>
+          <button className="secondary" disabled={busy} onClick={() => decide(proposal, 'reject')}>Reject</button>
+          <button className="secondary" disabled={busy} onClick={() => {
+            setEditId(proposal.id)
+            setEditText(JSON.stringify(proposal.proposed_brief, null, 2))
+          }}>Edit before accepting</button>
+        </div>
+        {editId === proposal.id && <>
+          <label>Edited proposed brief (JSON)</label>
+          <textarea rows={10} value={editText} onChange={event => setEditText(event.target.value)} />
+          <button className="primary" disabled={busy} onClick={() => decide(proposal, 'edit')}>Save edited brief</button>
+        </>}
+      </>}
+      {proposal.decision_note && <p className="muted">Decision note: {proposal.decision_note}</p>}
+    </article>)}
+  </section>
+}
+
 const tabs = [
-  ['Analysis', ScanSearch], ['Brief', FileText], ['Questions', MessagesSquare], ['Checklist', ListChecks],
+  ['Analysis', ScanSearch], ['Brief', FileText], ['Questions', MessagesSquare], ['Checklist', ListChecks], ['Client replies', MessagesSquare],
 ]
 
 export default function Review({ project, edit, start, patch }) {
@@ -184,6 +277,7 @@ export default function Review({ project, edit, start, patch }) {
           {tab === 'Brief' && <Draft project={project} patch={patch}/>}
           {tab === 'Questions' && <Questions project={project} patch={patch}/>}
           {tab === 'Checklist' && <Checklist project={project} patch={patch}/>}
+          {tab === 'Client replies' && <ClientReplies project={project}/ >}
         </div>
       </section>
     </div>
