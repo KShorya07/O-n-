@@ -1,0 +1,86 @@
+import json
+import sqlite3
+
+import pytest
+from fastapi import HTTPException
+
+from app import workflows
+
+
+@pytest.fixture
+def isolated_db(tmp_path, monkeypatch):
+    monkeypatch.setenv("BRIEFREADY_DB_PATH", str(tmp_path / "briefready-test.db"))
+    workflows.init_db()
+    yield
+
+
+def _project():
+    return workflows.create_project(workflows.ProjectCreate(
+        name="Test project",
+        original_request="Build a small project dashboard for the team.",
+        analysis={"confirmed_requirements": []},
+        brief={"overview": "Initial scope", "deliverables": []},
+    ))
+
+
+def _pending_proposal(project_id, proposed_brief):
+    reply_id = "reply-test"
+    proposal_id = "proposal-test"
+    with workflows._connect() as db:
+        db.execute(
+            "INSERT INTO client_replies VALUES (?,?,?,?,?)",
+            (reply_id, project_id, "Please update the overview.", json.dumps({}), workflows._now()),
+        )
+        db.execute(
+            "INSERT INTO change_proposals VALUES (?,?,?,?,?,'pending',NULL,?,NULL)",
+            (proposal_id, project_id, reply_id, json.dumps([]),
+             json.dumps(proposed_brief), workflows._now()),
+        )
+    return proposal_id
+
+
+def test_create_project_persists_initial_version(isolated_db):
+    project = _project()
+    assert workflows.get_project(project["id"])["brief"]["overview"] == "Initial scope"
+    versions = workflows.list_versions(project["id"])
+    assert len(versions) == 1
+    assert versions[0]["version_number"] == 1
+
+
+def test_manual_edit_creates_new_version(isolated_db):
+    project = _project()
+    result = workflows.update_brief(project["id"], {"overview": "Edited"}, note="Reviewed")
+    assert result["version"] == 2
+    assert workflows.get_project(project["id"])["brief"]["overview"] == "Edited"
+
+
+def test_accept_proposal_updates_brief_and_adds_version(isolated_db):
+    project = _project()
+    proposal = _pending_proposal(project["id"], {"overview": "Client-approved scope"})
+    result = workflows.decide_proposal(
+        project["id"], proposal, workflows.ProposalDecision(decision="accept")
+    )
+    assert result["brief_updated"] is True
+    assert workflows.get_project(project["id"])["brief"]["overview"] == "Client-approved scope"
+    assert len(workflows.list_versions(project["id"])) == 2
+
+
+def test_reject_proposal_does_not_change_brief(isolated_db):
+    project = _project()
+    proposal = _pending_proposal(project["id"], {"overview": "Unapproved scope"})
+    result = workflows.decide_proposal(
+        project["id"], proposal, workflows.ProposalDecision(decision="reject")
+    )
+    assert result["brief_updated"] is False
+    assert workflows.get_project(project["id"])["brief"]["overview"] == "Initial scope"
+    assert len(workflows.list_versions(project["id"])) == 1
+
+
+def test_proposal_cannot_be_decided_twice(isolated_db):
+    project = _project()
+    proposal = _pending_proposal(project["id"], {"overview": "Accepted once"})
+    decision = workflows.ProposalDecision(decision="accept")
+    workflows.decide_proposal(project["id"], proposal, decision)
+    with pytest.raises(HTTPException) as exc:
+        workflows.decide_proposal(project["id"], proposal, decision)
+    assert exc.value.status_code == 409
