@@ -10,6 +10,7 @@ import json
 import os
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
@@ -28,8 +29,8 @@ def _db_path() -> str:
     configured = os.getenv("BRIEFREADY_DB_PATH")
     if configured:
         return configured
-    root = Path(__file__).resolve().parents[2]
-    return str(root / "briefready.db")
+    backend_dir = Path(__file__).resolve().parents[1]
+    return str(backend_dir / "briefready.db")
 
 
 def _connect() -> sqlite3.Connection:
@@ -40,9 +41,22 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
+@contextmanager
+def _database():
+    db = _connect()
+    try:
+        yield db
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
 def init_db() -> None:
     Path(_db_path()).parent.mkdir(parents=True, exist_ok=True)
-    with _connect() as db:
+    with _database() as db:
         db.executescript("""
         PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS projects (
@@ -122,7 +136,7 @@ def _json(value: str):
 def create_project(body: ProjectCreate):
     project_id, now = str(uuid.uuid4()), _now()
     brief = body.brief
-    with _connect() as db:
+    with _database() as db:
         db.execute(
             "INSERT INTO projects VALUES (?,?,?,?,?,?,?)",
             (project_id, body.name.strip(), body.original_request, json.dumps(body.analysis),
