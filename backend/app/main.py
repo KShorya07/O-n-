@@ -58,6 +58,7 @@ def health():
 
 
 # Main AI analysis endpoint
+@app.post("/analyze")
 @app.post("/api/v1/briefs/analyze")
 def analyze_brief(body: AnalyzeRequest):
 
