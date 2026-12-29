@@ -189,7 +189,7 @@ function Checklist({ project, patch }) {
 }
 
 
-function ClientReplies({ project }) {
+function ClientReplies({ project, patch }) {
   const [reply, setReply] = useState('')
   const [proposals, setProposals] = useState([])
   const [busy, setBusy] = useState(false)
@@ -230,8 +230,15 @@ function ClientReplies({ project }) {
         if (!edited || Array.isArray(edited) || typeof edited !== 'object')
           throw new Error('Edited brief must be a JSON object.')
       }
-      await decideClientProposal(project.id, proposal.id, decision, edited,
+      const decisionResult = await decideClientProposal(project.id, proposal.id, decision, edited,
         decision === 'edit' ? 'Human-reviewed edited proposal' : 'Human reviewer decision')
+      if (decisionResult.brief_updated && decisionResult.brief) {
+        patch({
+          draft: decisionResult.brief.draft ?? project.draft,
+          completed: decisionResult.brief.completed ?? project.completed,
+          questions: decisionResult.brief.questions ?? project.questions,
+        }, false)
+      }
       setEditId(null); setEditText('')
       await refresh()
     } catch (err) { setError(err.message) }
@@ -310,7 +317,7 @@ export default function Review({ project, edit, start, patch }) {
           {tab === 'Brief' && <Draft project={project} patch={patch}/>}
           {tab === 'Questions' && <Questions project={project} patch={patch}/>}
           {tab === 'Checklist' && <Checklist project={project} patch={patch}/>}
-          {tab === 'Client replies' && <ClientReplies project={project} />}
+          {tab === 'Client replies' && <ClientReplies project={project} patch={patch} />}
         </div>
       </section>
     </div>
