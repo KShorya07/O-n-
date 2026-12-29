@@ -119,7 +119,7 @@ def init_db() -> None:
     with _database() as db:
         db.executescript("""
         PRAGMA journal_mode=WAL;
-        CREATE TABLE IF NOT EXISTS projects (
+        CREATE TABLE IF NOT EXISTS users (\n            id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL\n        );\n        CREATE TABLE IF NOT EXISTS projects (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             original_request TEXT NOT NULL,
@@ -207,6 +207,41 @@ def _json(value: str):
     return json.loads(value)
 
 
+@router.post("/auth/register", status_code=201)
+def register(body: AuthRegister):
+    email = body.email.strip().lower()
+    if "@" not in email or email.startswith("@") or email.endswith("@"):
+        raise HTTPException(422, "A valid email address is required")
+    salt = secrets.token_bytes(16)
+    password_hash = _b64(salt) + "$" + _b64(hashlib.pbkdf2_hmac("sha256", body.password.encode(), salt, 310000))
+    user_id, now = str(uuid.uuid4()), _now()
+    try:
+        with _database() as db:
+            db.execute("INSERT INTO users VALUES (?,?,?,?)", (user_id, email, password_hash, now))
+    except sqlite3.IntegrityError:
+        raise HTTPException(409, "An account with this email already exists")
+    return {"access_token": _token(user_id), "token_type": "bearer", "expires_in": TOKEN_TTL_SECONDS, "user": {"id": user_id, "email": email}}
+
+
+@router.post("/auth/login")
+def login(body: AuthLogin):
+    with _database() as db:
+        row = db.execute("SELECT * FROM users WHERE email=? COLLATE NOCASE", (body.email.strip(),)).fetchone()
+    if row is None:
+        raise HTTPException(401, "Incorrect email or password")
+    salt_text, expected = row["password_hash"].split("$", 1)
+    salt = base64.urlsafe_b64decode(salt_text + "=" * (-len(salt_text) % 4))
+    actual = _b64(hashlib.pbkdf2_hmac("sha256", body.password.encode(), salt, 310000))
+    if not hmac.compare_digest(actual, expected):
+        raise HTTPException(401, "Incorrect email or password")
+    return {"access_token": _token(row["id"]), "token_type": "bearer", "expires_in": TOKEN_TTL_SECONDS, "user": {"id": row["id"], "email": row["email"]}}
+
+
+@router.get("/auth/me")
+def me(user=Depends(_current_user)):
+    return user
+
+
 @router.post("/projects", status_code=201)
 def create_project(body: ProjectCreate, user=Depends(_current_user)):
     project_id, now = str(uuid.uuid4()), _now()
@@ -214,7 +249,7 @@ def create_project(body: ProjectCreate, user=Depends(_current_user)):
     with _database() as db:
         db.execute(
             "INSERT INTO projects (id,owner_id,name,original_request,analysis_json,brief_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",
-            (project_id, body.name.strip(), body.original_request, json.dumps(body.analysis),
+            (project_id, user["id"], body.name.strip(), body.original_request, json.dumps(body.analysis),
              json.dumps(brief), now, now),
         )
         db.execute(
