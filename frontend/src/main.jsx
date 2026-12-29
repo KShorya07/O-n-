@@ -9,7 +9,8 @@ import '@fontsource-variable/dm-sans/wght.css'
 import '@fontsource-variable/source-serif-4/wght-italic.css'
 import './style.css'
 import samples from './examples.json'
-import { analyze, createProject, listProjects, saveProject, updateProjectBrief } from './engine'
+import { analyze, createProject, listProjects, saveProject, updateProjectBrief, getToken, clearToken } from './engine'
+import Auth from './Auth'
 import { Plane, Notes } from './Artwork'
 import Review from './Review'
 
@@ -169,6 +170,7 @@ function Composer({ text, setText, openResult }) {
 
 function App() {
   const [text, setText] = useState('')
+  const [authenticated, setAuthenticated] = useState(Boolean(getToken()))
   const [projects, setProjects] = useState([])
   const [active, setActive] = useState(null)
   const [modal, setModal] = useState('')
@@ -176,6 +178,7 @@ function App() {
   const project = projects[active]
 
   useEffect(() => {
+    if (!authenticated) { setProjects([]); setActive(null); return }
     let cancelled = false
     listProjects().then(rows => {
       if (!cancelled && Array.isArray(rows)) {
@@ -183,7 +186,7 @@ function App() {
       }
     }).catch(error => console.error('Could not load saved BriefReady projects:', error))
     return () => { cancelled = true }
-  }, [])
+  }, [authenticated])
 
   useEffect(() => {
     if (!dirtyRevision || active === null) return
@@ -227,6 +230,8 @@ function App() {
     if (persist) setDirtyRevision(value => value + 1)
   }
 
+  if (!authenticated) return <><header className="mast"><div className="mast-inner"><div className="brand"><img src="/brief.svg" alt=""/>BriefReady</div></div></header><Auth onAuthenticated={() => setAuthenticated(true)} /></>
+
   return <>
     <header className="mast">
       <div className="mast-inner">
@@ -235,7 +240,7 @@ function App() {
           <button className="current" aria-current="page" onClick={editRequest}><PenLine size={17}/>Workspace</button>
           <button onClick={() => setModal('Recent briefs')} aria-label="Recent briefs"><History size={18}/><span>Recent briefs</span></button>
         </nav>
-        <button className="help" onClick={() => setModal('How it works')} aria-label="How it works"><CircleHelp size={18}/><span>How it works</span></button>
+        <div className="mast-actions"><button className="help" onClick={() => setModal('How it works')} aria-label="How it works"><CircleHelp size={18}/><span>How it works</span></button><button className="plain" onClick={() => { clearToken(); setAuthenticated(false) }}>Sign out</button></div>
       </div>
     </header>
     {project ? <Review key={active} project={project} patch={patch} edit={editRequest}
