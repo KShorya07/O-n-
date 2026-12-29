@@ -71,29 +71,17 @@ export function buildDraft(data) {
   return paragraphs.filter(Boolean).join('\n\n')
 }
 
-export function createProject(data, sample) {
+export function createProject(data, sample, saved = null) {
+  const stored = saved?.brief || {}
+  const source = saved?.analysis || data
   return {
-    data,
-    sample,
-    draft: buildDraft(data),
-    completed: [],
-    questions: data.clarification_questions.map(q => q.question),
+    id: saved?.id || null,
+    data: source,
+    sample: Boolean(sample),
+    draft: typeof stored.draft === 'string' ? stored.draft : buildDraft(source),
+    completed: Array.isArray(stored.completed) ? stored.completed : [],
+    questions: Array.isArray(stored.questions) ? stored.questions : source.clarification_questions.map(q => q.question),
   }
-}
-
-
-const tokenKey = 'briefready_access_token'
-export function getToken() { return sessionStorage.getItem(tokenKey) || '' }
-export function clearToken() { sessionStorage.removeItem(tokenKey) }
-export async function authenticate(email, password, createAccount = false) {
-  const response = await fetch(base + (createAccount ? '/api/v1/auth/register' : '/api/v1/auth/login'), {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  })
-  const data = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(data.detail || 'Authentication failed.')
-  sessionStorage.setItem(tokenKey, data.access_token)
-  return data.user
 }
 
 async function api(path, options = {}) {
