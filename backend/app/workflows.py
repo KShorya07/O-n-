@@ -312,7 +312,7 @@ def list_versions(project_id: str, user=Depends(_current_user)):
 @router.get("/projects/{project_id}/proposals")
 def list_proposals(project_id: str, user=Depends(_current_user)):
     with _database() as db:
-        _project_or_404(db, project_id)
+        _owned_project(db, project_id, user["id"])
         rows = db.execute(
             "SELECT id, reply_id, changes_json, proposed_brief_json, status, decision_note, created_at, decided_at "
             "FROM change_proposals WHERE project_id=? ORDER BY created_at DESC",
