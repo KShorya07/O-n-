@@ -222,9 +222,9 @@ function App() {
     if (project) setText(project.data.original_request)
     navigate(null)
   }
-  function patch(fields) {
+  function patch(fields, persist = true) {
     setProjects(previous => previous.map((item, i) => i === active ? { ...item, ...fields } : item))
-    setDirtyRevision(value => value + 1)
+    if (persist) setDirtyRevision(value => value + 1)
   }
 
   return <>
