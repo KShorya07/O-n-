@@ -84,3 +84,37 @@ def test_proposal_cannot_be_decided_twice(isolated_db):
     with pytest.raises(HTTPException) as exc:
         workflows.decide_proposal(project["id"], proposal, decision)
     assert exc.value.status_code == 409
+
+
+
+def test_client_reply_creates_pending_proposal_without_changing_active_brief(isolated_db, monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+    project = _project()
+    result = workflows.interpret_client_reply(
+        project["id"], workflows.ReplyCreate(reply_text="Please clarify the delivery date.")
+    )
+    assert result["status"] == "pending_review"
+    assert workflows.get_project(project["id"])["brief"]["overview"] == "Initial scope"
+    proposals = workflows.list_proposals(project["id"])
+    assert len(proposals) == 1
+    assert proposals[0]["status"] == "pending"
+
+
+def test_evidence_assessment_mock_mode_never_claims_verified_semantics(isolated_db, monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+    result = workflows.assess_claim_evidence(workflows.EvidenceAssessmentRequest(
+        original_request="Build a small project dashboard for the team.",
+        claims=["The dashboard must support user login."],
+    ))
+    assert result["human_review_required"] is True
+    assert result["assessments"][0]["classification"] == "needs_clarification"
+    assert result["assessments"][0]["evidence_valid"] is False
+
+
+def test_evidence_direct_statement_requires_a_source_quote(isolated_db, monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+    result = workflows.assess_claim_evidence(workflows.EvidenceAssessmentRequest(
+        original_request="Build a small project dashboard for the team.",
+        claims=["The system uses biometric authentication."],
+    ))
+    assert result["assessments"][0]["classification"] != "directly_stated"
