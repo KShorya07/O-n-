@@ -172,15 +172,51 @@ function App() {
   const [projects, setProjects] = useState([])
   const [active, setActive] = useState(null)
   const [modal, setModal] = useState('')
+  const [dirtyRevision, setDirtyRevision] = useState(0)
   const project = projects[active]
+
+  useEffect(() => {
+    let cancelled = false
+    listProjects().then(rows => {
+      if (!cancelled && Array.isArray(rows)) {
+        setProjects(rows.map(row => createProject(row.analysis, false, row)))
+      }
+    }).catch(error => console.error('Could not load saved BriefReady projects:', error))
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    if (!dirtyRevision || active === null) return
+    const current = projects[active]
+    if (!current?.id) return
+    const timer = setTimeout(() => {
+      updateProjectBrief(current.id, {
+        draft: current.draft,
+        completed: current.completed,
+        questions: current.questions,
+        project_brief: current.data.project_brief,
+      }).catch(error => console.error('Could not save workspace edits:', error))
+    }, 700)
+    return () => clearTimeout(timer)
+  }, [dirtyRevision, projects, active])
   function navigate(index) {
     setActive(index)
     setModal('')
     window.scrollTo(0, 0)
   }
-  function openResult(data, sample) {
-    setProjects(previous => [createProject(data, sample), ...previous])
+  async function openResult(data, sample) {
+    const item = createProject(data, sample)
+    setProjects(previous => [item, ...previous])
     navigate(0)
+    if (!sample) {
+      try {
+        const saved = await saveProject(data, item)
+        setProjects(previous => previous.map(project => project === item ? { ...project, id: saved.id } : project))
+      } catch (error) {
+        console.error('Analysis completed, but project persistence failed:', error)
+        window.alert('The analysis is ready, but it could not be saved to the server. Check that the backend is running.')
+      }
+    }
   }
   function editRequest() {
     if (project) setText(project.data.original_request)
@@ -188,6 +224,7 @@ function App() {
   }
   function patch(fields) {
     setProjects(previous => previous.map((item, i) => i === active ? { ...item, ...fields } : item))
+    setDirtyRevision(value => value + 1)
   }
 
   return <>
