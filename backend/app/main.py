@@ -6,6 +6,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from app.workflows import router as workflows_router
+
 # Locate the existing AI engine
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 AI_ENGINE_PATH = PROJECT_ROOT / "ai_engine"
@@ -31,10 +33,7 @@ app = FastAPI(
 # Allow communication with React
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://localhost:3000"
-    ],
+    allow_origins=[origin.strip() for origin in __import__("os").getenv("CORS_ORIGINS", "http://localhost:5173,http://localhost:3000").split(",") if origin.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -86,3 +85,7 @@ def analyze_brief(body: AnalyzeRequest):
             status_code=500,
             detail="AI engine is not configured correctly"
         )
+
+
+# Persistent project, version history and human-reviewed client reply workflows
+app.include_router(workflows_router)
