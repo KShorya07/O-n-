@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { listProposals, submitClientReply, decideClientProposal } from './engine'
+import { listProposals, submitClientReply, decideClientProposal, assessEvidence } from './engine'
 import {
   ArrowLeft, Check, CircleCheck, CircleHelp, ClipboardCheck, Copy, Download,
   FileText, ListChecks, MessagesSquare, Plus, ScanSearch, Search, TriangleAlert,
@@ -44,6 +44,23 @@ function Original({ source, focus }) {
 }
 
 function Findings({ data, focus, setFocus }) {
+  const [evidence, setEvidence] = useState([])
+  const [checking, setChecking] = useState(false)
+  const [evidenceError, setEvidenceError] = useState('')
+  async function runEvidenceReview() {
+    const claims = [
+      ...data.confirmed_requirements.map(item => item.description),
+      ...data.unclear_requirements.map(item => item.description),
+      ...data.unverified_requirements.map(item => item.description),
+    ].filter(Boolean).slice(0, 100)
+    if (!claims.length) return
+    setChecking(true); setEvidenceError('')
+    try {
+      const result = await assessEvidence(data.original_request, claims)
+      setEvidence(result.assessments || [])
+    } catch (error) { setEvidenceError(error.message) }
+    finally { setChecking(false) }
+  }
   const groups = [
     { title: 'Confirmed', tone: 'green', icon: CircleCheck, rows: data.confirmed_requirements },
     { title: 'Unclear', tone: 'amber', icon: CircleHelp, rows: data.unclear_requirements },
@@ -51,6 +68,22 @@ function Findings({ data, focus, setFocus }) {
   ]
   const notes = data.validation?.warnings || []
   return <div className="findings">
+    <section className="group">
+      <div className="result-head">
+        <h3>Evidence quality review</h3>
+        <button className="secondary" disabled={checking} onClick={runEvidenceReview}>
+          {checking ? 'Checking…' : 'Classify evidence'}
+        </button>
+      </div>
+      <p className="muted">AI classifications are advisory. Source quotes are checked separately; review every result.</p>
+      {evidenceError && <p className="notice error">{evidenceError}</p>}
+      {evidence.map((item, index) => <div className="finding" key={index}>
+        <strong>{item.classification.replaceAll('_', ' ')}</strong>
+        <p>{item.claim}</p>
+        {item.evidence_quote && <blockquote>{item.evidence_quote}</blockquote>}
+        <small>{item.evidence_valid ? 'Source quote verified' : 'No verifiable source quote'}</small>
+      </div>)}
+    </section>
     {groups.map(({title, tone, icon: Icon, rows}) => <section key={title} className={'group ' + tone}>
       <h3><Icon size={19}/>{title} <b>{rows.length}</b></h3>
       {!rows.length && <p className="muted">No items identified.</p>}
