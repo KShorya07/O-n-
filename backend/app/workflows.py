@@ -162,6 +162,12 @@ def init_db() -> None:
         CREATE INDEX IF NOT EXISTS ix_proposals_project ON change_proposals(project_id, created_at);
         """)
         columns = {row["name"] for row in db.execute("PRAGMA table_info(projects)")}
+        # Upgrade databases created by the earlier SQLAlchemy project model.
+        # The authenticated workflow stores its analysis and editable brief as JSON.
+        if "analysis_json" not in columns:
+            db.execute("ALTER TABLE projects ADD COLUMN analysis_json TEXT NOT NULL DEFAULT '{}'")
+        if "brief_json" not in columns:
+            db.execute("ALTER TABLE projects ADD COLUMN brief_json TEXT NOT NULL DEFAULT '{}'")
         if "owner_id" not in columns:
             db.execute("ALTER TABLE projects ADD COLUMN owner_id TEXT REFERENCES users(id) ON DELETE CASCADE")
         db.execute("CREATE INDEX IF NOT EXISTS ix_projects_owner_updated ON projects(owner_id, updated_at)")
