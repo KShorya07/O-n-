@@ -138,3 +138,40 @@ def test_fastapi_exposes_persistent_workflow_routes(isolated_db):
     assert "/api/v1/projects/{project_id}/replies" in paths
     assert "/api/v1/projects/{project_id}/proposals" in paths
     assert "/api/v1/evidence/assess" in paths
+
+
+def test_authentication_and_project_tenant_isolation(isolated_db):
+    from app.main import app
+
+    client = TestClient(app)
+    first = client.post("/api/v1/auth/register", json={
+        "email": "owner@example.com", "password": "correct horse battery staple"
+    })
+    second = client.post("/api/v1/auth/register", json={
+        "email": "other@example.com", "password": "another correct horse battery"
+    })
+    assert first.status_code == 201
+    assert second.status_code == 201
+    token_a = first.json()["access_token"]
+    token_b = second.json()["access_token"]
+    created = client.post("/api/v1/projects", headers={"Authorization": "Bearer " + token_a}, json={
+        "name": "Private project",
+        "original_request": "Build a private project workspace for my team.",
+        "analysis": {},
+        "brief": {"overview": "Private"},
+    })
+    assert created.status_code == 201
+    project_id = created.json()["id"]
+    assert client.get("/api/v1/projects", headers={"Authorization": "Bearer " + token_b}).json() == []
+    hidden = client.get("/api/v1/projects/" + project_id, headers={"Authorization": "Bearer " + token_b})
+    assert hidden.status_code == 404
+    assert client.get("/api/v1/projects").status_code == 401
+
+
+def test_duplicate_account_registration_is_rejected(isolated_db):
+    from app.main import app
+
+    client = TestClient(app)
+    payload = {"email": "unique@example.com", "password": "long enough password"}
+    assert client.post("/api/v1/auth/register", json=payload).status_code == 201
+    assert client.post("/api/v1/auth/register", json=payload).status_code == 409
