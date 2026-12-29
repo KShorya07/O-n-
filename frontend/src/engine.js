@@ -82,12 +82,26 @@ export function createProject(data, sample) {
 }
 
 
+const tokenKey = 'briefready_access_token'
+export function getToken() { return sessionStorage.getItem(tokenKey) || '' }
+export function clearToken() { sessionStorage.removeItem(tokenKey) }
+export async function authenticate(email, password, createAccount = false) {
+  const response = await fetch(base + (createAccount ? '/api/v1/auth/register' : '/api/v1/auth/login'), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(data.detail || 'Authentication failed.')
+  sessionStorage.setItem(tokenKey, data.access_token)
+  return data.user
+}
+
 async function api(path, options = {}) {
   let response
   try {
     response = await fetch(base + path, {
       ...options,
-      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+      headers: { 'Content-Type': 'application/json', ...(getToken() ? { Authorization: 'Bearer ' + getToken() } : {}), ...(options.headers || {}) },
     })
   } catch {
     throw new Error('Could not reach the BriefReady API.')
