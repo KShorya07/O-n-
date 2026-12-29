@@ -307,3 +307,56 @@ These are roadmap goals; they should not be interpreted as all being completed.
 **From unclear requirements to clear, structured and actionable project briefs.**
 
 Built with React, FastAPI, Python and Google Gemini.
+
+
+## 12. Persistent Projects and Client Reply Review (Round 3)
+
+The backend now exposes a SQLite-backed workflow for saving project requests and briefs,
+recording immutable brief snapshots, interpreting client replies, and requiring an explicit
+human decision before a proposed change is applied.
+
+### Project endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/v1/projects` | Create a saved project and initial brief version |
+| GET | `/api/v1/projects` | List saved projects |
+| GET | `/api/v1/projects/{id}` | Retrieve a saved project |
+| PUT | `/api/v1/projects/{id}/brief` | Save a manual brief edit as a new version |
+| GET | `/api/v1/projects/{id}/versions` | List brief snapshots |
+
+### Client reply approval
+
+1. Submit a client reply to `POST /api/v1/projects/{id}/replies`.
+2. The configured LLM interprets the reply and returns a proposed brief plus a change list.
+3. The proposal is stored with status `pending`; the current brief is not changed.
+4. A reviewer calls `POST /api/v1/projects/{id}/proposals/{proposal_id}/decision` with
+   `accept`, `edit` (and an edited brief), or `reject`.
+5. Accept/edit creates a new brief version. Reject leaves the active brief unchanged.
+   A proposal can be decided only once.
+
+Example decision body:
+
+```json
+{
+  "decision": "edit",
+  "edited_brief": {"overview": "Reviewed project scope"},
+  "note": "Adjusted the proposed deadline wording"
+}
+```
+
+### Configuration
+
+- `BRIEFREADY_DB_PATH`: optional path to the SQLite database (default: `backend/briefready.db`).
+- `CORS_ORIGINS`: comma-separated allowed frontend origins (default: local Vite and React development origins).
+- Run the backend with the same AI engine environment configuration described above.
+
+### Important deployment limitation
+
+These workflow endpoints currently have **no authentication or per-user project ownership checks**.
+They are suitable for local development and controlled evaluation only. Do not expose them to
+the public internet or store real client data until authentication, authorization/tenant isolation,
+database backups, secret management, rate limits, and deployment-specific CORS have been added.
+SQLite is a development default; use a managed PostgreSQL deployment and a reviewed migration
+strategy for multi-instance production. AI-generated changes are proposals, not trusted commands;
+a human must review them before application.
