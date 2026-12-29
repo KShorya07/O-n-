@@ -1,3 +1,4 @@
+
 import os
 import sys
 from pathlib import Path
@@ -31,7 +32,7 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# Preserve local defaults while supporting configured deployment origins.
+# Configurable CORS origins.
 allowed_origins = [
     origin.strip()
     for origin in os.getenv(
@@ -53,7 +54,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Keep both the original project API and the Round 3 workflow API.
+# Register both API routers exactly once.
 app.include_router(projects_router)
 app.include_router(workflows_router)
 
