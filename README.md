@@ -360,3 +360,12 @@ database backups, secret management, rate limits, and deployment-specific CORS h
 SQLite is a development default; use a managed PostgreSQL deployment and a reviewed migration
 strategy for multi-instance production. AI-generated changes are proposals, not trusted commands;
 a human must review them before application.
+
+### Evidence classification
+
+`POST /api/v1/evidence/assess` accepts the original request and a list of claims.
+It returns one of four labels: `directly_stated`, `reasonably_inferred`,
+`unsupported_assumption`, or `needs_clarification`. Any quote returned as direct
+evidence is independently checked against the source text; a direct-statement label
+without a verifiable quote is downgraded to unsupported. The result still requires
+human review and is not a guarantee of semantic correctness.
