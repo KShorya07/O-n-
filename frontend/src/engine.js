@@ -145,3 +145,10 @@ export async function decideClientProposal(projectId, proposalId, decision, edit
     body: JSON.stringify({ decision, edited_brief: editedBrief, note }),
   })
 }
+
+export async function assessEvidence(originalRequest, claims) {
+  return api('/api/v1/evidence/assess', {
+    method: 'POST',
+    body: JSON.stringify({ original_request: originalRequest, claims }),
+  })
+}
