@@ -7,6 +7,10 @@ and per-user ownership checks before exposing these routes publicly.
 from __future__ import annotations
 
 import json
+import base64
+import hashlib
+import hmac
+import secrets
 import os
 import sqlite3
 import sys
@@ -16,7 +20,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 AI_ENGINE_PATH = Path(__file__).resolve().parents[2] / "ai_engine"
@@ -24,6 +29,56 @@ if str(AI_ENGINE_PATH) not in sys.path:
     sys.path.insert(0, str(AI_ENGINE_PATH))
 
 router = APIRouter(prefix="/api/v1", tags=["projects", "client replies"])
+security = HTTPBearer(auto_error=False)
+TOKEN_TTL_SECONDS = 43200
+
+
+def _secret():
+    value = os.getenv("BRIEFREADY_SECRET_KEY", "")
+    if len(value) < 32:
+        if os.getenv("ENVIRONMENT", "development").lower() == "production":
+            raise RuntimeError("BRIEFREADY_SECRET_KEY must be at least 32 characters")
+        value = "development-only-change-this-secret-before-deploying"
+    return value.encode()
+
+
+def _b64(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def _token(user_id):
+    payload = _b64(json.dumps({"sub": user_id, "exp": int(datetime.now(timezone.utc).timestamp()) + TOKEN_TTL_SECONDS}).encode())
+    signing = ("v1." + payload).encode()
+    signature = _b64(hmac.new(_secret(), signing, hashlib.sha256).digest())
+    return "v1." + payload + "." + signature
+
+
+def _current_user(credentials: HTTPAuthorizationCredentials | None = Depends(security)):
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(401, "Authentication required", headers={"WWW-Authenticate": "Bearer"})
+    try:
+        version, payload, signature = credentials.credentials.split(".")
+        expected = _b64(hmac.new(_secret(), (version + "." + payload).encode(), hashlib.sha256).digest())
+        if version != "v1" or not hmac.compare_digest(signature, expected):
+            raise ValueError()
+        decoded = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        if decoded["exp"] < int(datetime.now(timezone.utc).timestamp()):
+            raise ValueError()
+        user_id = decoded["sub"]
+    except Exception:
+        raise HTTPException(401, "Invalid or expired token", headers={"WWW-Authenticate": "Bearer"})
+    with _database() as db:
+        user = db.execute("SELECT id,email FROM users WHERE id=?", (user_id,)).fetchone()
+    if user is None:
+        raise HTTPException(401, "User no longer exists")
+    return dict(user)
+
+
+def _owned_project(db, project_id, user_id):
+    row = db.execute("SELECT * FROM projects WHERE id=? AND owner_id=?", (project_id, user_id)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Project not found")
+    return row
 
 
 def _now() -> str:
@@ -109,7 +164,7 @@ def init_db() -> None:
 init_db()
 
 
-class ProjectCreate(BaseModel):
+class AuthRegister(BaseModel):\n    email: str = Field(min_length=5, max_length=254)\n    password: str = Field(min_length=12, max_length=128)\n\n\nclass AuthLogin(BaseModel):\n    email: str\n    password: str = Field(min_length=1, max_length=128)\n\n\nclass ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     original_request: str = Field(min_length=10, max_length=20000)
     analysis: dict = Field(default_factory=dict)
@@ -161,9 +216,9 @@ def create_project(body: ProjectCreate):
 
 
 @router.get("/projects")
-def list_projects():
+def list_projects(user=Depends(_current_user)):
     with _database() as db:
-        rows = db.execute("SELECT * FROM projects ORDER BY updated_at DESC").fetchall()
+        rows = db.execute("SELECT * FROM projects WHERE owner_id=? ORDER BY updated_at DESC", (user["id"],)).fetchall()
     return [_serialize_project(row) for row in rows]
 
 
@@ -174,11 +229,11 @@ def get_project(project_id: str):
 
 
 @router.put("/projects/{project_id}/brief")
-def update_brief(project_id: str, brief: dict, note: str = "Manual brief edit"):
+def update_brief(project_id: str, brief: dict, note: str = "Manual brief edit", user=Depends(_current_user)):
     now = _now()
     with _database() as db:
         db.execute("BEGIN IMMEDIATE")
-        project = _project_or_404(db, project_id)
+        project = _owned_project(db, project_id, user["id"])
         latest = db.execute(
             "SELECT COALESCE(MAX(version_number),0) AS n FROM brief_versions WHERE project_id=?",
             (project_id,),
@@ -191,7 +246,7 @@ def update_brief(project_id: str, brief: dict, note: str = "Manual brief edit"):
 
 
 @router.get("/projects/{project_id}/versions")
-def list_versions(project_id: str):
+def list_versions(project_id: str, user=Depends(_current_user)):
     with _database() as db:
         _project_or_404(db, project_id)
         rows = db.execute(
@@ -202,7 +257,7 @@ def list_versions(project_id: str):
 
 
 @router.get("/projects/{project_id}/proposals")
-def list_proposals(project_id: str):
+def list_proposals(project_id: str, user=Depends(_current_user)):
     with _database() as db:
         _project_or_404(db, project_id)
         rows = db.execute(
@@ -220,7 +275,7 @@ def list_proposals(project_id: str):
 
 
 @router.post("/projects/{project_id}/replies", status_code=201)
-def interpret_client_reply(project_id: str, body: ReplyCreate):
+def interpret_client_reply(project_id: str, body: ReplyCreate, user=Depends(_current_user)):
     """Ask the configured existing LLM provider for a proposal; never auto-apply its output."""
     from backend.llm_client import get_client
     from backend.config import load_settings
@@ -268,7 +323,7 @@ def interpret_client_reply(project_id: str, body: ReplyCreate):
 
 
 @router.post("/projects/{project_id}/proposals/{proposal_id}/decision")
-def decide_proposal(project_id: str, proposal_id: str, body: ProposalDecision):
+def decide_proposal(project_id: str, proposal_id: str, body: ProposalDecision, user=Depends(_current_user)):
     now = _now()
     with _database() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -314,7 +369,7 @@ def _serialize_project(row):
 
 
 @router.post("/evidence/assess")
-def assess_claim_evidence(body: EvidenceAssessmentRequest):
+def assess_claim_evidence(body: EvidenceAssessmentRequest, user=Depends(_current_user)):
     """Classify claims while independently verifying any quote used as direct evidence."""
     from backend.llm_client import get_client
     from backend.config import load_settings
