@@ -16,12 +16,18 @@ def isolated_db(tmp_path, monkeypatch):
 
 
 def _project():
-    return workflows.create_project(workflows.ProjectCreate(
+    import uuid
+    user_id = str(uuid.uuid4())
+    with workflows._database() as db:
+        db.execute("INSERT INTO users VALUES (?,?,?,?)", (user_id, "tester-" + user_id + "@example.com", "test-hash", workflows._now()))
+    user = {"id": user_id, "email": "tester@example.com"}
+    project = workflows.create_project(workflows.ProjectCreate(
         name="Test project",
         original_request="Build a small project dashboard for the team.",
         analysis={"confirmed_requirements": []},
         brief={"overview": "Initial scope", "deliverables": []},
-    ))
+    ), user=user)
+    return project, user
 
 
 def _pending_proposal(project_id, proposed_brief):
@@ -41,16 +47,16 @@ def _pending_proposal(project_id, proposed_brief):
 
 
 def test_create_project_persists_initial_version(isolated_db):
-    project = _project()
-    assert workflows.get_project(project["id"])["brief"]["overview"] == "Initial scope"
-    versions = workflows.list_versions(project["id"])
+    project, user = _project()
+    assert workflows.get_project(project["id"], user=user)["brief"]["overview"] == "Initial scope"
+    versions = workflows.list_versions(project["id"], user=user)
     assert len(versions) == 1
     assert versions[0]["version_number"] == 1
 
 
 def test_manual_edit_creates_new_version(isolated_db):
     project = _project()
-    result = workflows.update_brief(project["id"], {"overview": "Edited"}, note="Reviewed")
+    result = workflows.update_brief(project["id"], {"overview": "Edited"}, note="Reviewed", user=user)
     assert result["version"] == 2
     assert workflows.get_project(project["id"])["brief"]["overview"] == "Edited"
 
@@ -59,7 +65,7 @@ def test_accept_proposal_updates_brief_and_adds_version(isolated_db):
     project = _project()
     proposal = _pending_proposal(project["id"], {"overview": "Client-approved scope"})
     result = workflows.decide_proposal(
-        project["id"], proposal, workflows.ProposalDecision(decision="accept")
+        project["id"], proposal, workflows.ProposalDecision(decision="accept"), user=user
     )
     assert result["brief_updated"] is True
     assert workflows.get_project(project["id"])["brief"]["overview"] == "Client-approved scope"
@@ -70,7 +76,7 @@ def test_reject_proposal_does_not_change_brief(isolated_db):
     project = _project()
     proposal = _pending_proposal(project["id"], {"overview": "Unapproved scope"})
     result = workflows.decide_proposal(
-        project["id"], proposal, workflows.ProposalDecision(decision="reject")
+        project["id"], proposal, workflows.ProposalDecision(decision="reject"), user=user
     )
     assert result["brief_updated"] is False
     assert workflows.get_project(project["id"])["brief"]["overview"] == "Initial scope"
@@ -81,7 +87,7 @@ def test_proposal_cannot_be_decided_twice(isolated_db):
     project = _project()
     proposal = _pending_proposal(project["id"], {"overview": "Accepted once"})
     decision = workflows.ProposalDecision(decision="accept")
-    workflows.decide_proposal(project["id"], proposal, decision)
+    workflows.decide_proposal(project["id"], proposal, decision, user=user)
     with pytest.raises(HTTPException) as exc:
         workflows.decide_proposal(project["id"], proposal, decision)
     assert exc.value.status_code == 409
@@ -92,11 +98,11 @@ def test_client_reply_creates_pending_proposal_without_changing_active_brief(iso
     monkeypatch.setenv("LLM_PROVIDER", "mock")
     project = _project()
     result = workflows.interpret_client_reply(
-        project["id"], workflows.ReplyCreate(reply_text="Please clarify the delivery date.")
+        project["id"], workflows.ReplyCreate(reply_text="Please clarify the delivery date."), user=user
     )
     assert result["status"] == "pending_review"
     assert workflows.get_project(project["id"])["brief"]["overview"] == "Initial scope"
-    proposals = workflows.list_proposals(project["id"])
+    proposals = workflows.list_proposals(project["id"], user=user)
     assert len(proposals) == 1
     assert proposals[0]["status"] == "pending"
 
@@ -106,7 +112,7 @@ def test_evidence_assessment_mock_mode_never_claims_verified_semantics(isolated_
     result = workflows.assess_claim_evidence(workflows.EvidenceAssessmentRequest(
         original_request="Build a small project dashboard for the team.",
         claims=["The dashboard must support user login."],
-    ))
+    ), user=user)
     assert result["human_review_required"] is True
     assert result["assessments"][0]["classification"] == "needs_clarification"
     assert result["assessments"][0]["evidence_valid"] is False
@@ -117,7 +123,7 @@ def test_evidence_direct_statement_requires_a_source_quote(isolated_db, monkeypa
     result = workflows.assess_claim_evidence(workflows.EvidenceAssessmentRequest(
         original_request="Build a small project dashboard for the team.",
         claims=["The system uses biometric authentication."],
-    ))
+    ), user=user)
     assert result["assessments"][0]["classification"] != "directly_stated"
 
 
