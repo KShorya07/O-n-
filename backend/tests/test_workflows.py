@@ -33,7 +33,7 @@ def _project():
 def _pending_proposal(project_id, proposed_brief):
     reply_id = "reply-test"
     proposal_id = "proposal-test"
-    with workflows._connect() as db:
+    with workflows._database() as db:
         db.execute(
             "INSERT INTO client_replies VALUES (?,?,?,?,?)",
             (reply_id, project_id, "Please update the overview.", json.dumps({}), workflows._now()),
@@ -55,10 +55,10 @@ def test_create_project_persists_initial_version(isolated_db):
 
 
 def test_manual_edit_creates_new_version(isolated_db):
-    project = _project()
+    project, user = _project()
     result = workflows.update_brief(project["id"], {"overview": "Edited"}, note="Reviewed", user=user)
     assert result["version"] == 2
-    assert workflows.get_project(project["id"])["brief"]["overview"] == "Edited"
+    assert workflows.get_project(project["id"], user=user)["brief"]["overview"] == "Edited"
 
 
 def test_accept_proposal_updates_brief_and_adds_version(isolated_db):
@@ -69,7 +69,7 @@ def test_accept_proposal_updates_brief_and_adds_version(isolated_db):
     )
     assert result["brief_updated"] is True
     assert workflows.get_project(project["id"])["brief"]["overview"] == "Client-approved scope"
-    assert len(workflows.list_versions(project["id"])) == 2
+    assert len(workflows.list_versions(project["id"], user=user)) == 2
 
 
 def test_reject_proposal_does_not_change_brief(isolated_db):
@@ -89,7 +89,7 @@ def test_proposal_cannot_be_decided_twice(isolated_db):
     decision = workflows.ProposalDecision(decision="accept")
     workflows.decide_proposal(project["id"], proposal, decision, user=user)
     with pytest.raises(HTTPException) as exc:
-        workflows.decide_proposal(project["id"], proposal, decision)
+        workflows.decide_proposal(project["id"], proposal, decision, user=user)
     assert exc.value.status_code == 409
 
 
