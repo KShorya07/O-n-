@@ -201,6 +201,24 @@ def list_versions(project_id: str):
     return [{**dict(r), "brief": _json(r["brief_json"])} for r in rows]
 
 
+@router.get("/projects/{project_id}/proposals")
+def list_proposals(project_id: str):
+    with _database() as db:
+        _project_or_404(db, project_id)
+        rows = db.execute(
+            "SELECT id, reply_id, changes_json, proposed_brief_json, status, decision_note, created_at, decided_at "
+            "FROM change_proposals WHERE project_id=? ORDER BY created_at DESC",
+            (project_id,),
+        ).fetchall()
+        output = []
+        for row in rows:
+            item = dict(row)
+            item["changes"] = _json(item.pop("changes_json"))
+            item["proposed_brief"] = _json(item.pop("proposed_brief_json"))
+            output.append(item)
+        return output
+
+
 @router.post("/projects/{project_id}/replies", status_code=201)
 def interpret_client_reply(project_id: str, body: ReplyCreate):
     """Ask the configured existing LLM provider for a proposal; never auto-apply its output."""
