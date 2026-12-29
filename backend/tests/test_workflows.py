@@ -2,6 +2,7 @@ import json
 import sqlite3
 
 import pytest
+from fastapi.testclient import TestClient
 from fastapi import HTTPException
 
 from app import workflows
@@ -118,3 +119,16 @@ def test_evidence_direct_statement_requires_a_source_quote(isolated_db, monkeypa
         claims=["The system uses biometric authentication."],
     ))
     assert result["assessments"][0]["classification"] != "directly_stated"
+
+
+def test_fastapi_exposes_persistent_workflow_routes(isolated_db):
+    from app.main import app
+
+    client = TestClient(app)
+    health = client.get("/health")
+    assert health.status_code == 200
+    paths = {route.path for route in app.routes if hasattr(route, "path")}
+    assert "/api/v1/projects" in paths
+    assert "/api/v1/projects/{project_id}/replies" in paths
+    assert "/api/v1/projects/{project_id}/proposals" in paths
+    assert "/api/v1/evidence/assess" in paths
