@@ -154,3 +154,28 @@ export async function assessEvidence(originalRequest, claims) {
     body: JSON.stringify({ original_request: originalRequest, claims }),
   })
 }
+
+
+// Authentication helpers used by the sign-in screen and authenticated API calls.
+const TOKEN_KEY = 'briefready_access_token'
+
+export function getToken() {
+  return window.sessionStorage.getItem(TOKEN_KEY)
+}
+
+export function clearToken() {
+  window.sessionStorage.removeItem(TOKEN_KEY)
+}
+
+export async function authenticate(email, password, register = false) {
+  const response = await fetch(base + (register ? '/api/v1/auth/register' : '/api/v1/auth/login'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  })
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(payload.detail || 'Authentication failed.')
+  if (!payload.access_token || !payload.user) throw new Error('The server returned an invalid authentication response.')
+  window.sessionStorage.setItem(TOKEN_KEY, payload.access_token)
+  return payload.user
+}
