@@ -369,3 +369,27 @@ It returns one of four labels: `directly_stated`, `reasonably_inferred`,
 evidence is independently checked against the source text; a direct-statement label
 without a verifiable quote is downgraded to unsupported. The result still requires
 human review and is not a guarantee of semantic correctness.
+
+
+## Round 3 workspace integration
+
+The React workspace now saves non-example analyses through the backend project API, reloads saved projects when the workspace opens, and autosaves edits to the brief, checklist and client-question list. The **Client replies** tab submits a reply, displays stored proposals, and offers explicit Accept, Edit or Reject actions. Accepted or edited proposals are saved as a new brief version. The **Analysis** tab also offers an advisory evidence-classification pass.
+
+### API routes
+
+- `POST /api/v1/projects` — save an analysis and initial brief.
+- `GET /api/v1/projects` and `GET /api/v1/projects/{project_id}` — retrieve saved projects.
+- `PUT /api/v1/projects/{project_id}/brief` — save a brief snapshot.
+- `GET /api/v1/projects/{project_id}/versions` — retrieve brief history.
+- `POST /api/v1/projects/{project_id}/replies` — interpret a client reply and create a pending proposal.
+- `GET /api/v1/projects/{project_id}/proposals` — retrieve proposals and decisions.
+- `POST /api/v1/projects/{project_id}/proposals/{proposal_id}/decision` — accept, edit or reject a proposal.
+- `POST /api/v1/evidence/assess` — classify claims against source text.
+
+### Frontend environment
+
+Set `VITE_API_BASE_URL` to the backend origin when the frontend and backend are deployed separately, for example `https://your-api-host.example` (do not append `/api/v1`). During local Vite development, `vite.config.js` proxies `/analyze` and `/api` to `http://127.0.0.1:8000`.
+
+### Automated checks
+
+GitHub Actions runs the backend pytest suite and the frontend production build on pull requests and pushes to `main` or `feature/**` branches.
