@@ -277,7 +277,7 @@ export default function Review({ project, edit, start, patch }) {
           {tab === 'Brief' && <Draft project={project} patch={patch}/>}
           {tab === 'Questions' && <Questions project={project} patch={patch}/>}
           {tab === 'Checklist' && <Checklist project={project} patch={patch}/>}
-          {tab === 'Client replies' && <ClientReplies project={project}/ >}
+          {tab === 'Client replies' && <ClientReplies project={project} />}
         </div>
       </section>
     </div>
