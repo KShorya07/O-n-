@@ -1,8 +1,6 @@
 """Persistent project, client-reply proposal and approval workflow.
 
-SQLite is the local-development default. Set BRIEFREADY_DB_PATH to a durable database
-location. This module deliberately does not claim multi-user security: add authentication
-and per-user ownership checks before exposing these routes publicly.
+SQLite is the current storage backend. Authentication and per-user project ownership are enforced by this API. Configure BRIEFREADY_SECRET_KEY in production; use a managed database and HTTPS for deployment.
 """
 from __future__ import annotations
 
@@ -119,7 +117,7 @@ def init_db() -> None:
     with _database() as db:
         db.executescript("""
         PRAGMA journal_mode=WAL;
-        CREATE TABLE IF NOT EXISTS users (\n            id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL\n        );\n        CREATE TABLE IF NOT EXISTS users (
+        CREATE TABLE IF NOT EXISTS users (
             id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS projects (
